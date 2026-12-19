@@ -19,3 +19,6 @@ h1 { margin: 0; color: var(--vip-ink); font-family: Georgia, 'Times New Roman', 
 .submit-button:disabled { opacity: .65; }
 .signup-prompt { margin: 19px 0 0; color: var(--vip-muted); font-size: 12px; text-align: center; }
 .signup-prompt a { color: var(--vip-purple); font-weight: 700; text-decoration: none; }
+.login-status { margin: 10px 0 0; color: var(--vip-muted); font-size: 12px; text-align: center; }
+.resend-button { display: block; margin: 10px auto; padding: 8px; border: 0; color: var(--vip-purple); background: transparent; font: inherit; font-size: 13px; font-weight: 700; text-decoration: underline; cursor: pointer; }
+.login-success { margin: 10px 0; color: #17633d; font-size: 13px; text-align: center; }

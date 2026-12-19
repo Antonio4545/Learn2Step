@@ -1,6 +1,27 @@
 import { Injectable, signal } from '@angular/core';
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { FirebaseError } from 'firebase/app';
+import {
+  createUserWithEmailAndPassword,
+  deleteUser,
+  onAuthStateChanged,
+  sendEmailVerification,
+  signInWithEmailAndPassword,
+  signOut,
+  updateProfile,
+  type User,
+  type UserCredential,
+} from 'firebase/auth';
+import {
+  doc,
+  getDoc,
+  runTransaction,
+  serverTimestamp,
+  Timestamp,
+  updateDoc,
+} from 'firebase/firestore';
+import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import { environment } from '../../environments/environment';
+import { firebaseAuth, firebaseDb, firebaseStorage } from '../firebase';
 
 export interface CreateAccountInput {
   email: string;
@@ -23,105 +44,244 @@ export interface AccountProfile {
   location: string | null;
   avatarUrl: string | null;
   isVip: boolean;
+  role: 'user' | 'vip' | 'admin';
   memberSince: string;
+  profileLoadWarning: boolean;
 }
 
 @Injectable({ providedIn: 'root' })
 export class AccountService {
   readonly isLoggedIn = signal(false);
   readonly currentUsername = signal<string | null>(null);
+  readonly currentRole = signal<'user' | 'vip' | 'admin'>('user');
   readonly loginUrl = environment.loginUrl;
-  private readonly client: SupabaseClient | null =
-    environment.supabaseUrl && environment.supabaseAnonKey
-      ? createClient(environment.supabaseUrl, environment.supabaseAnonKey)
-      : null;
 
   constructor() {
-    if (!this.client) return;
-
-    void this.client.auth.getSession().then(({ data }) => this.updateSession(data.session));
-    this.client.auth.onAuthStateChange((_event, session) => this.updateSession(session));
+    onAuthStateChanged(firebaseAuth, (user) => this.updateSession(user));
   }
 
   get isConfigured(): boolean {
-    return this.client !== null;
+    return Boolean(environment.firebase.apiKey && environment.firebase.projectId);
   }
 
   async isUsernameAvailable(username: string): Promise<boolean> {
-    const client = this.requireClient();
-    const { data, error } = await client.rpc('is_username_available', {
-      candidate_username: username.trim().toLowerCase(),
-    });
+    const normalized = this.normalizeUsername(username);
+    if (!normalized) return false;
 
-    if (error) throw new Error('We could not check that username. Please try again.');
-    return data === true;
+    try {
+      const usernameDoc = await getDoc(doc(firebaseDb, 'usernames', normalized));
+      return !usernameDoc.exists();
+    } catch {
+      throw new Error('We could not check that username. Please try again.');
+    }
   }
 
   async createAccount(input: CreateAccountInput): Promise<CreateAccountResult> {
-    const client = this.requireClient();
-    const { data, error } = await client.auth.signUp({
-      email: input.email.trim(),
-      password: input.password,
-      options: { data: { username: input.username.trim().toLowerCase() } },
-    });
-
-    if (error) {
-      if (error.code === '23505' || /username.*(taken|duplicate|unique)/i.test(error.message)) {
-        throw new Error('That username is already taken. Please choose another.');
-      }
-      if (/already registered|already exists/i.test(error.message)) {
-        throw new Error('An account with that email may already exist. Try logging in.');
-      }
-      throw new Error('We could not create your account right now. Please try again.');
+    let user: User;
+    try {
+      const credential = await createUserWithEmailAndPassword(firebaseAuth, input.email.trim(), input.password);
+      user = credential.user;
+    } catch (error) {
+      throw this.accountCreationError(error);
     }
 
-    return { emailConfirmationRequired: !data.session };
+    const username = input.username.trim();
+    const usernameLower = this.normalizeUsername(username);
+    let profileCreated = false;
+
+    try {
+      const usernameRef = doc(firebaseDb, 'usernames', usernameLower);
+      const profileRef = doc(firebaseDb, 'profiles', user.uid);
+
+      await runTransaction(firebaseDb, async (transaction) => {
+        const existingUsername = await transaction.get(usernameRef);
+        if (existingUsername.exists()) throw new Error('That username is already taken. Please choose another.');
+
+        transaction.set(usernameRef, { uid: user.uid });
+        transaction.set(profileRef, {
+          username,
+          usernameLower,
+          email: user.email ?? input.email.trim(),
+          location: null,
+          avatarUrl: null,
+          isVip: false,
+          createdAt: serverTimestamp(),
+        });
+      });
+      profileCreated = true;
+
+      await updateProfile(user, { displayName: username });
+      await sendEmailVerification(user);
+      await signOut(firebaseAuth);
+      return { emailConfirmationRequired: true };
+    } catch (error) {
+      if (profileCreated) {
+        try {
+          await runTransaction(firebaseDb, async (transaction) => {
+            const usernameRef = doc(firebaseDb, 'usernames', usernameLower);
+            const usernameDoc = await transaction.get(usernameRef);
+            if (usernameDoc.data()?.['uid'] === user.uid) transaction.delete(usernameRef);
+            transaction.delete(doc(firebaseDb, 'profiles', user.uid));
+          });
+        } catch {
+          // Best effort cleanup if profile setup failed after the account was created.
+        }
+      }
+      if (firebaseAuth.currentUser?.uid === user.uid) {
+        try { await deleteUser(user); } catch { /* Keep the original error for the user. */ }
+      }
+      throw this.accountCreationError(error);
+    }
   }
 
   async signIn(input: LoginInput): Promise<void> {
-    const { error } = await this.requireClient().auth.signInWithPassword({
-      email: input.email.trim(),
-      password: input.password,
-    });
-
-    if (error) {
-      if (error.message.toLowerCase().includes('email not confirmed')) {
-        throw new Error('Confirm your email using the link we sent before logging in.');
+    let user: User;
+    try {
+      const request = signInWithEmailAndPassword(firebaseAuth, input.email.trim(), input.password);
+      let timeoutId: ReturnType<typeof setTimeout> | undefined;
+      const timeoutError = new Error('Firebase did not respond within 20 seconds. Check your internet connection and try again.');
+      const timeout = new Promise<never>((_, reject) => {
+        timeoutId = setTimeout(() => reject(timeoutError), 20_000);
+      });
+      let credential: UserCredential;
+      try {
+        credential = await Promise.race([request, timeout]);
+      } finally {
+        if (timeoutId !== undefined) clearTimeout(timeoutId);
+      }
+      user = credential.user;
+    } catch (error) {
+      if (error instanceof Error && error.message.startsWith('Firebase did not respond')) throw error;
+      if (error instanceof FirebaseError) {
+        if (error.code === 'auth/operation-not-allowed') {
+          throw new Error('Email and password sign-in is not enabled in Firebase Authentication.');
+        }
+        if (error.code === 'auth/network-request-failed') {
+          throw new Error('Could not reach Firebase. Check your internet connection and try again.');
+        }
+        if (error.code === 'auth/unauthorized-domain') {
+          throw new Error('This site is not authorized for Firebase sign-in. Add its hostname under Firebase Authentication → Settings → Authorized domains.');
+        }
+        if (error.code === 'auth/requests-to-this-api-are-blocked') {
+          throw new Error('Firebase blocked the sign-in request. Check the API key restrictions in Google Cloud Console.');
+        }
+        if (error.code === 'auth/invalid-api-key' || error.code === 'auth/invalid-project-id') {
+          throw new Error('The Firebase app configuration is invalid. Check the Firebase project settings.');
+        }
+        if (['auth/invalid-credential', 'auth/user-not-found', 'auth/wrong-password'].includes(error.code)) {
+          throw new Error('These details do not match an account in the L2S Video Firebase project. Check your email and password. An account created in a different Firebase project will need to be created again here.');
+        }
       }
       throw new Error('We could not log you in with those details. Check your email and password, then try again.');
     }
+
+    // Email verification is encouraged, but must not block a valid Firebase login.
+    // Auth state listeners run asynchronously; update our route-facing session before returning.
+    this.updateSession(user);
+  }
+
+  async resendVerification(email: string, password: string): Promise<void> {
+    const credential = await signInWithEmailAndPassword(firebaseAuth, email.trim(), password);
+    if (credential.user.emailVerified) {
+      void signOut(firebaseAuth).catch(() => undefined);
+      throw new Error('This email is already confirmed. Try logging in again.');
+    }
+    await sendEmailVerification(credential.user);
+    void signOut(firebaseAuth).catch(() => undefined);
   }
 
   async signOut(): Promise<void> {
-    const { error } = await this.requireClient().auth.signOut();
-    if (error) throw new Error('We could not log you out. Please try again.');
+    await signOut(firebaseAuth);
   }
 
   async getCurrentProfile(): Promise<AccountProfile> {
-    const client = this.requireClient();
-    const { data: authData, error: authError } = await client.auth.getUser();
-    if (authError || !authData.user) throw new Error('Log in to view your profile information.');
+    const user = firebaseAuth.currentUser;
+    if (!user) throw new Error('Log in to view your profile information.');
 
-    const { data: profile, error: profileError } = await client
-      .from('profiles')
-      .select('username, created_at')
-      .eq('id', authData.user.id)
-      .maybeSingle();
+    let profile: Record<string, unknown> = {};
+    let profileLoadWarning = false;
+    try {
+      const profileDoc = await this.withTimeout(
+        getDoc(doc(firebaseDb, 'profiles', user.uid)),
+        'Your profile is taking too long to load. Check your connection and try again.',
+      );
+      profile = profileDoc.data() ?? {};
+    } catch {
+      // Authentication can still work when Firestore has not been created/configured yet.
+      profileLoadWarning = true;
+    }
+    const username = this.stringValue(profile['username']) ?? user.displayName ?? user.email?.split('@')[0] ?? 'Member';
+    const createdAt = profile['createdAt'];
+    const memberSinceDate = createdAt instanceof Timestamp
+      ? createdAt.toDate()
+      : user.metadata.creationTime
+        ? new Date(user.metadata.creationTime)
+        : null;
+    let claims: Awaited<ReturnType<User['getIdTokenResult']>> | null = null;
+    try {
+      claims = await this.withTimeout(
+        user.getIdTokenResult(),
+        'Your account is signed in, but Firebase is taking too long to finish loading.',
+      );
+    } catch {
+      profileLoadWarning = true;
+    }
+    const role = claims?.claims['role'] === 'admin' ? 'admin' : (profile['isVip'] === true || claims?.claims['role'] === 'vip' || claims?.claims['isVip'] === true || claims?.claims['is_vip'] === true) ? 'vip' : 'user';
 
-    const metadata = authData.user.user_metadata ?? {};
-    // Auth remains the source of truth when a legacy account has no profiles row,
-    // or the optional profiles table has not been deployed to this Supabase project.
-    const createdAt = profileError ? authData.user.created_at : profile?.created_at ?? authData.user.created_at;
     return {
-      username: (!profileError ? profile?.username : null) ?? this.stringMetadata(metadata['username']) ?? authData.user.email?.split('@')[0] ?? 'Member',
-      email: authData.user.email ?? '',
-      location: this.stringMetadata(metadata['location']),
-      avatarUrl: this.stringMetadata(metadata['avatar_url']),
-      isVip: authData.user.app_metadata['is_vip'] === true,
-      memberSince: createdAt
-        ? new Intl.DateTimeFormat(undefined, { month: 'short', year: 'numeric' }).format(new Date(createdAt))
+      username,
+      email: user.email ?? '',
+      location: this.stringValue(profile['location']),
+      avatarUrl: this.stringValue(profile['avatarUrl']) ?? user.photoURL,
+      isVip: role === 'vip' || role === 'admin',
+      role,
+      profileLoadWarning,
+      memberSince: memberSinceDate
+        ? new Intl.DateTimeFormat(undefined, { month: 'short', year: 'numeric' }).format(memberSinceDate)
         : 'Unknown',
     };
+  }
+
+  async getRole(): Promise<'user' | 'vip' | 'admin'> {
+    const user = firebaseAuth.currentUser;
+    if (!user) return 'user';
+    const token = await this.withTimeout(
+      user.getIdTokenResult(),
+      'We could not verify your account role. Check your connection and try again.',
+    );
+    if (token.claims['role'] === 'admin') return 'admin';
+    if (token.claims['role'] === 'vip' || token.claims['isVip'] === true || token.claims['is_vip'] === true) return 'vip';
+    const profile = await this.withTimeout(
+      getDoc(doc(firebaseDb, 'profiles', user.uid)),
+      'We could not verify your account role. Check your connection and try again.',
+    );
+    return profile.data()?.['isVip'] === true ? 'vip' : 'user';
+  }
+
+  async updateProfileDetails(username: string, location: string): Promise<void> {
+    const user = firebaseAuth.currentUser;
+    if (!user) throw new Error('Log in to edit your profile.');
+    const cleanName = username.trim();
+    if (cleanName.length < 2 || cleanName.length > 40) throw new Error('Name must be between 2 and 40 characters.');
+    const profileRef = doc(firebaseDb, 'profiles', user.uid);
+    const profile = await getDoc(profileRef);
+    const oldUsername = this.normalizeUsername(this.stringValue(profile.data()?.['username']) ?? '');
+    const newUsername = this.normalizeUsername(cleanName);
+    if (oldUsername !== newUsername) {
+      const oldUsernameRef = doc(firebaseDb, 'usernames', oldUsername);
+      const newUsernameRef = doc(firebaseDb, 'usernames', newUsername);
+      await runTransaction(firebaseDb, async (transaction) => {
+        const existing = await transaction.get(newUsernameRef);
+        if (existing.exists() && existing.data()['uid'] !== user.uid) throw new Error('That username is already in use.');
+        transaction.delete(oldUsernameRef);
+        transaction.set(newUsernameRef, { uid: user.uid });
+        transaction.update(profileRef, { username: cleanName, usernameLower: newUsername, location: location.trim() || null });
+      });
+    } else {
+      await runTransaction(firebaseDb, async (transaction) => { transaction.update(profileRef, { username: cleanName, location: location.trim() || null }); });
+    }
+    await updateProfile(user, { displayName: cleanName });
+    this.currentUsername.set(cleanName);
   }
 
   async saveProfilePhoto(file: File): Promise<string> {
@@ -129,47 +289,68 @@ export class AccountService {
     if (!allowedTypes.has(file.type)) throw new Error('Choose a JPG, PNG, WEBP, or GIF image.');
     if (file.size > 5 * 1024 * 1024) throw new Error('Profile photos must be 5 MB or smaller.');
 
-    const client = this.requireClient();
-    const { data: authData, error: authError } = await client.auth.getUser();
-    if (authError || !authData.user) throw new Error('Log in before saving a profile photo.');
+    const user = firebaseAuth.currentUser;
+    if (!user) throw new Error('Log in before saving a profile photo.');
 
-    const path = `${authData.user.id}/avatar`;
-    const bucket = client.storage.from('avatars');
-    const { error: uploadError } = await bucket.upload(path, file, {
-      cacheControl: '0',
-      contentType: file.type,
-      upsert: true,
-    });
-    if (uploadError) {
-      if (/bucket.*not found/i.test(uploadError.message)) {
-        throw new Error('The Supabase Storage bucket "avatars" was not found. Check its name and try again.');
+    try {
+      const extension = file.name.split('.').pop()?.replace(/[^a-z0-9]/gi, '') || 'image';
+      const photoRef = ref(firebaseStorage, `avatars/${user.uid}/avatar-${Date.now()}.${extension}`);
+      const uploaded = await uploadBytes(photoRef, file, { contentType: file.type });
+      const avatarUrl = await getDownloadURL(uploaded.ref);
+      await updateProfile(user, { photoURL: avatarUrl });
+      await updateDoc(doc(firebaseDb, 'profiles', user.uid), { avatarUrl });
+      return avatarUrl;
+    } catch (error) {
+      if (error instanceof FirebaseError && error.code === 'storage/unauthorized') {
+        throw new Error('Firebase is blocking this upload. Check the Storage rules for the avatars folder.');
       }
-      if (/row-level security|not authorized|permission/i.test(uploadError.message)) {
-        throw new Error('Supabase is blocking this upload. Add the authenticated-user upload and update policies for the "avatars" bucket.');
+      if (error instanceof FirebaseError && error.code === 'storage/bucket-not-found') {
+        throw new Error('The Firebase Storage bucket was not found. Check that Storage is enabled for this project.');
       }
       throw new Error('We could not save your photo. Please try again.');
     }
-
-    const publicUrl = `${bucket.getPublicUrl(path).data.publicUrl}?updated=${Date.now()}`;
-    const { error: updateError } = await client.auth.updateUser({ data: { avatar_url: publicUrl } });
-    if (updateError) throw new Error('Your photo uploaded, but we could not update your account. Please try again.');
-    return publicUrl;
   }
 
-  private stringMetadata(value: unknown): string | null {
+  private normalizeUsername(username: string): string {
+    return username.trim().toLowerCase();
+  }
+
+  private stringValue(value: unknown): string | null {
     return typeof value === 'string' && value.trim() ? value.trim() : null;
   }
 
-  private requireClient(): SupabaseClient {
-    if (!this.client) {
-      throw new Error('Account creation is not configured yet. Add the Supabase publishable key to the app environment.');
+  private async withTimeout<T>(request: Promise<T>, message: string, milliseconds = 12_000): Promise<T> {
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        request,
+        new Promise<never>((_, reject) => {
+          timeoutId = setTimeout(() => reject(new Error(message)), milliseconds);
+        }),
+      ]);
+    } finally {
+      if (timeoutId !== undefined) clearTimeout(timeoutId);
     }
-    return this.client;
   }
 
-  private updateSession(session: Awaited<ReturnType<SupabaseClient['auth']['getSession']>>['data']['session']): void {
-    this.isLoggedIn.set(Boolean(session));
-    const username = session?.user.user_metadata['username'];
-    this.currentUsername.set(typeof username === 'string' && username.trim() ? username : null);
+  private accountCreationError(error: unknown): Error {
+    if (error instanceof Error && error.message.startsWith('That username is already taken.')) return error;
+    if (error instanceof FirebaseError) {
+      if (error.code === 'auth/email-already-in-use') return new Error('An account with that email already exists. Try logging in.');
+      if (error.code === 'auth/invalid-email') return new Error('Enter a valid email address.');
+      if (error.code === 'auth/weak-password') return new Error('Choose a stronger password and try again.');
+      if (error.code === 'auth/operation-not-allowed') return new Error('Email and password sign-in is not enabled in Firebase Authentication.');
+      if (error.code === 'permission-denied' || error.code === 'firestore/permission-denied') {
+        return new Error('Firebase is blocking account setup. Check the Firestore rules for usernames and profiles.');
+      }
+    }
+    return new Error('We could not create your account right now. Please try again.');
+  }
+
+  private updateSession(user: User | null): void {
+    this.isLoggedIn.set(Boolean(user));
+    this.currentUsername.set(user?.displayName ?? null);
+    this.currentRole.set('user');
+    if (user) void this.getRole().then((role) => this.currentRole.set(role)).catch(() => this.currentRole.set('user'));
   }
 }

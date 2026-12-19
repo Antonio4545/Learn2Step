@@ -18,6 +18,8 @@ export class LoginPage {
   });
   isSubmitting = false;
   errorMessage = '';
+  successMessage = '';
+  verificationRequired = false;
 
   constructor(
     private readonly formBuilder: FormBuilder,
@@ -27,20 +29,61 @@ export class LoginPage {
 
   async submit(): Promise<void> {
     this.errorMessage = '';
+    this.successMessage = '';
+    this.verificationRequired = false;
     if (this.form.invalid || this.isSubmitting) {
       this.form.markAllAsTouched();
       return;
     }
 
     this.isSubmitting = true;
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
     try {
       const { email, password } = this.form.getRawValue();
-      await this.accounts.signIn({ email: email ?? '', password: password ?? '' });
-      await this.router.navigateByUrl('/profile');
+      const loginFlow = (async () => {
+        await this.accounts.signIn({ email: email ?? '', password: password ?? '' });
+        await this.router.navigateByUrl('/profile');
+      })();
+      const deadline = new Promise<never>((_, reject) => {
+        timeoutId = setTimeout(
+          () => reject(new Error('Sign-in did not finish. Check that Email/Password sign-in is enabled in Firebase Authentication and that your connection is working.')),
+          12_000,
+        );
+      });
+      await Promise.race([loginFlow, deadline]);
     } catch (error) {
       this.errorMessage = error instanceof Error ? error.message : 'We could not log you in. Please try again.';
+      this.verificationRequired = this.errorMessage.toLowerCase().includes('confirm your email');
+    } finally {
+      if (timeoutId !== undefined) clearTimeout(timeoutId);
+      this.isSubmitting = false;
+    }
+  }
+
+  async resendVerification(): Promise<void> {
+    this.errorMessage = '';
+    this.successMessage = '';
+    const { email, password } = this.form.getRawValue();
+    if (!email || !password) {
+      this.errorMessage = 'Enter your email and password first.';
+      return;
+    }
+    this.isSubmitting = true;
+    try {
+      await this.accounts.resendVerification(email, password);
+      this.successMessage = 'A new confirmation email has been sent. Check your inbox and spam folder.';
+      this.verificationRequired = false;
+    } catch (error) {
+      this.errorMessage = error instanceof Error ? error.message : 'We could not resend the confirmation email.';
     } finally {
       this.isSubmitting = false;
+    }
+  }
+
+  submitFromEnter(event: Event): void {
+    if (event.target instanceof HTMLInputElement) {
+      event.preventDefault();
+      void this.submit();
     }
   }
 }

@@ -7,6 +7,7 @@
 .header-action ion-icon { font-size: 23px; }
 ion-content { --background: var(--vip-page); }
 .videos-content { width: min(100%, 720px); margin-inline: auto; padding: 18px 18px 24px; }
+.guest-preview-note { margin: 0 0 14px; color: var(--vip-muted); font-size: 13px; line-height: 1.5; }
 .search-field { display: flex; min-height: 46px; align-items: center; gap: 10px; padding: 0 14px; border: 1px solid var(--vip-border); border-radius: 13px; color: var(--vip-muted); background: #f3f1f4; }
 .search-field ion-icon { flex: 0 0 auto; font-size: 19px; }
 .search-field input { width: 100%; min-width: 0; border: 0; outline: 0; color: var(--vip-ink); background: transparent; font: inherit; font-size: 13px; }
@@ -22,3 +23,10 @@ ion-content { --background: var(--vip-page); }
 .tab-item span { font-size: 9px; font-weight: 600; }
 .tab-item.active { color: var(--vip-purple); }
 @media (min-width: 700px) { .videos-content { padding-top: 24px; } }
+
+.video-error { margin: 12px 0; padding: 10px 12px; border-radius: 9px; color: #8d2433; background: #fff0f1; font-size: 13px; line-height: 1.5; }
+.player-backdrop { position: fixed; z-index: 20; inset: 0; display: grid; place-items: center; padding: 16px; background: #151019d9; }
+.player-panel { width: min(100%, 900px); padding: 16px; border-radius: 14px; background: white; box-shadow: 0 15px 60px #0006; }
+.player-panel h2 { margin: 0 0 12px; font-size: 18px; }
+.player-panel video { display: block; width: 100%; max-height: 75vh; border-radius: 8px; background: #111; }
+.player-close { display: block; margin: 0 0 8px auto; padding: 8px 12px; border: 0; border-radius: 999px; color: white; background: #5b2c83; }

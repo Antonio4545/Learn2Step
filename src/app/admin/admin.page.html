@@ -1,0 +1,65 @@
+﻿<main class="page">
+  <p class="eyebrow">Administration</p>
+  <h1>Learn2Step content</h1>
+  <p class="intro">Manage each video page and its file independently. Uploads are restricted to administrators.</p>
+  <p class="notice" role="status" *ngIf="notice()">{{ notice() }}</p>
+  <p class="error" role="alert" *ngIf="error()">{{ error() }}</p>
+
+  <section class="panel">
+    <h2>Add a video page</h2>
+    <form class="video-form" (ngSubmit)="addVideo()">
+      <label>Title<input name="title" [(ngModel)]="title" required maxlength="120" /></label>
+      <label>Instructor<input name="instructor" [(ngModel)]="instructor" required maxlength="100" /></label>
+      <label>Category<select name="category" [(ngModel)]="category"><option *ngFor="let item of categories" [value]="item">{{ item }}</option></select></label>
+      <label>Duration<input name="duration" [(ngModel)]="duration" placeholder="e.g. 08:32" maxlength="20" /></label>
+      <label>Thumbnail URL<input name="image" [(ngModel)]="image" type="url" placeholder="Optional image URL" /></label>
+      <label class="file-field">Video file (MP4, WebM, MOV; max 500 MB)<input type="file" accept="video/mp4,video/webm,video/quicktime" (change)="selectNewVideo($event)" /></label>
+      <p class="selected-file" *ngIf="newVideoFile">Selected: {{ newVideoFile.name }} ({{ (newVideoFile.size / 1048576).toFixed(1) }} MB)</p>
+      <button type="submit" [disabled]="!newVideoFile || busy().size > 0">Create page and upload</button>
+      <div class="progress" *ngIf="uploading()[addingVideoId()] !== undefined" role="status"><progress [value]="uploading()[addingVideoId()]" max="100"></progress><span>{{ uploading()[addingVideoId()] }}%</span></div>
+    </form>
+  </section>
+
+  <section class="panel">
+    <h2>Video pages</h2>
+    <p *ngIf="loading()">Loading video pages…</p>
+    <p *ngIf="!loading() && videos().length === 0">No video pages yet.</p>
+    <article class="video-row" *ngFor="let video of videos()">
+      <div class="video-heading"><strong>{{ video.title }}</strong><span>{{ video.category }} · {{ video.storagePath ? 'Video uploaded' : 'No video file' }}</span></div>
+      <form class="metadata-form" (ngSubmit)="saveMetadata(video)">
+        <label>Title<input [name]="'title-' + video.id" [(ngModel)]="video.title" required maxlength="120" /></label>
+        <label>Instructor<input [name]="'instructor-' + video.id" [(ngModel)]="video.instructor" required maxlength="100" /></label>
+        <label>Duration<input [name]="'duration-' + video.id" [(ngModel)]="video.duration" maxlength="20" /></label>
+        <label>Thumbnail URL<input [name]="'image-' + video.id" [(ngModel)]="video.image" type="url" /></label>
+        <button type="submit">Save details</button>
+      </form>
+      <div class="file-actions">
+        <label class="file-field">Choose replacement video<input type="file" accept="video/mp4,video/webm,video/quicktime" (change)="selectReplacement(video.id, $event)" /></label>
+        <button type="button" [disabled]="!replacementFiles()[video.id] || busy().has(video.id)" (click)="replaceVideo(video)">Replace video</button>
+        <button class="danger" type="button" [disabled]="busy().has(video.id)" (click)="removeVideo(video)">Remove page and video</button>
+      </div>
+      <div class="progress" *ngIf="uploading()[video.id] !== undefined" role="status" [attr.aria-label]="'Upload progress ' + uploading()[video.id] + ' percent'">
+        <progress [value]="uploading()[video.id]" max="100"></progress><span>{{ uploading()[video.id] }}%</span>
+      </div>
+    </article>
+  </section>
+
+  <div class="columns">
+    <section class="panel">
+      <h2>Instructors</h2>
+      <form class="instructor-form" (ngSubmit)="addInstructor()">
+        <input name="newInstructorName" [(ngModel)]="newInstructorName" required placeholder="Instructor name" />
+        <input name="newInstructorBio" [(ngModel)]="newInstructorBio" required placeholder="Short bio" />
+        <button type="submit">Add instructor</button>
+      </form>
+      <ul><li *ngFor="let item of instructors()"><span><strong>{{ item.name }}</strong><br />{{ item.bio }}</span><button class="danger" type="button" (click)="removeInstructor(item)">Delete</button></li></ul>
+    </section>
+    <section class="panel">
+      <h2>Users</h2>
+      <ul><li *ngFor="let item of users()"><span>{{ item.username || 'Member' }} · {{ item.email }} · {{ item.isVip ? 'VIP' : 'User' }}</span><button type="button" (click)="toggleVip(item)">{{ item.isVip ? 'Remove VIP' : 'Grant VIP' }}</button></li></ul>
+    </section>
+  </div>
+</main>
+
+
+

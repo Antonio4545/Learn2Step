@@ -97,7 +97,7 @@ export class SignupPage {
         username: username ?? '',
       });
       if (result.emailConfirmationRequired) {
-        this.successMessage = 'Account created. Check your email to confirm your account before logging in.';
+        this.successMessage = 'Account created. You can log in now. We also sent a confirmation link to your email.';
         return;
       }
 

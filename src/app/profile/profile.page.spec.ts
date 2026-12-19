@@ -39,7 +39,7 @@ describe('ProfilePage', () => {
     fixture.detectChanges();
   });
 
-  it('renders the Supabase account, stats placeholders, menu, and active Profile tab', () => {
+  it('renders the Firebase account, stats placeholders, menu, and active Profile tab', () => {
     const element = fixture.nativeElement as HTMLElement;
     expect(element.querySelector('h1')?.textContent).toContain('Profile');
     expect(element.querySelector('.identity-details h2')?.textContent).toContain('dancer_21');

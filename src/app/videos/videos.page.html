@@ -1,23 +1,37 @@
-<ion-header class="videos-header">
+﻿<ion-header class="videos-header">
   <ion-toolbar>
     <a class="header-action" routerLink="/home" aria-label="Back to Dance Community"><ion-icon name="chevron-back"></ion-icon></a>
     <h1>Videos</h1>
-    <button class="header-action" type="button" aria-label="Search videos" (click)="documentSearch.focus()"><ion-icon name="search"></ion-icon></button>
+    <button class="header-action" type="button" aria-label="Search videos" (click)="focusSearch()"><ion-icon name="search"></ion-icon></button>
   </ion-toolbar>
 </ion-header>
 
 <ion-content>
   <main class="videos-content">
-    <label class="search-field">
-      <ion-icon name="search" aria-hidden="true"></ion-icon>
-      <input #documentSearch type="search" [(ngModel)]="searchTerm" placeholder="Search videos, lessons, or instructors" aria-label="Search videos, lessons, or instructors" />
-    </label>
-    <nav class="filter-row" aria-label="Filter videos">
-      <app-filter-chip *ngFor="let filter of filters" [label]="filter" [active]="filter === activeFilter" (selected)="setFilter($event)" />
-    </nav>
-    <section class="video-list" aria-label="Videos">
+    @if (account.isLoggedIn()) {
+      <label class="search-field">
+        <ion-icon name="search" aria-hidden="true"></ion-icon>
+        <input #documentSearch type="search" [(ngModel)]="searchTerm" placeholder="Search videos, lessons, or instructors" aria-label="Search videos, lessons, or instructors" />
+      </label>
+      <nav class="filter-row" aria-label="Filter videos">
+        <app-filter-chip *ngFor="let filter of filters" [label]="filter" [active]="filter === activeFilter" (selected)="setFilter($event)" />
+      </nav>
+    } @else {
+      <p class="guest-preview-note">Preview the introduction video. Log in or create an account to unlock every video.</p>
+    }
+    <p class="video-error" role="alert" *ngIf="loadError()">{{ loadError() }}</p>
+    <p class="empty-state" *ngIf="loading()">Loading videos…</p>
+    <section class="video-list" aria-label="Videos" *ngIf="!loading()">
       <app-video-list-item *ngFor="let video of filteredVideos" [video]="video" (opened)="openVideo($event)" (menu)="openMenu($event)" />
-      <p class="empty-state" *ngIf="filteredVideos.length === 0">No videos match your search.</p>
+      <p class="empty-state" *ngIf="filteredVideos.length === 0 && !loadError()">No videos are available in this category yet.</p>
+    </section>
+    <section class="player-backdrop" *ngIf="playingVideo()" role="dialog" aria-modal="true" [attr.aria-label]="playingVideo()?.title">
+      <div class="player-panel">
+        <button class="player-close" type="button" (click)="closePlayer()" aria-label="Close video">Close</button>
+        <h2>{{ playingVideo()?.title }}</h2>
+        <p class="video-error" role="alert" *ngIf="playbackError()">{{ playbackError() }}</p>
+        <video *ngIf="playingUrl()" [src]="playingUrl()" controls playsinline preload="metadata" (error)="onPlaybackError()"></video>
+      </div>
     </section>
   </main>
 </ion-content>

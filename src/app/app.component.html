@@ -1,3 +1,14 @@
 <ion-app>
+  @if (!router.url.startsWith('/onboarding')) {
+  <nav class="site-nav" aria-label="Main navigation">
+    <a class="brand" routerLink="/home">Learn<span>2</span>Step</a>
+    <div class="nav-links">
+      <a routerLink="/home">Home</a><a routerLink="/videos">Videos</a><a routerLink="/instructors">Instructors</a><a routerLink="/radio">Radio</a><a routerLink="/contact">Contact</a>
+      @if (account.isLoggedIn()) { <a routerLink="/profile">Profile</a> }
+      @if (account.currentRole() === 'admin') { <a routerLink="/admin">Admin</a> }
+      @if (!account.isLoggedIn()) { <a class="nav-login" routerLink="/login">Log in</a> }
+    </div>
+  </nav>
+  }
   <ion-router-outlet></ion-router-outlet>
 </ion-app>

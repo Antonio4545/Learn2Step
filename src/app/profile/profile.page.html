@@ -8,6 +8,7 @@
 
 <ion-content>
   <main class="profile-content">
+    <p class="profile-connection-note" *ngIf="profile()?.profileLoadWarning" role="status">You’re signed in, but saved profile details aren’t reachable right now. Check that Cloud Firestore is enabled for the L2S Video Firebase project and try reloading.</p>
     <section class="profile-identity" aria-label="Profile information">
       <div class="identity-art" aria-hidden="true"></div>
       <div class="avatar-column">
@@ -29,6 +30,14 @@
     </section>
 
     <p class="profile-error" *ngIf="profileError()" role="alert">{{ profileError() }} <button type="button" (click)="loadProfile()">Retry</button></p>
+
+    <form class="profile-edit" (ngSubmit)="saveProfile()" *ngIf="profile() as user">
+      <h2>Edit profile</h2>
+      <label>Display name<input name="displayName" [(ngModel)]="editName" required minlength="2" maxlength="40"></label>
+      <label>Email<input [value]="user.email" type="email" readonly></label>
+      <label>Location<input name="location" [(ngModel)]="editLocation" maxlength="100" placeholder="Chicago, IL"></label>
+      <button type="submit" [disabled]="savingProfile()">{{ savingProfile() ? 'Saving…' : 'Save profile' }}</button>
+    </form>
 
     <section class="stats-card" aria-label="Profile statistics">
       <div class="stat"><strong>—</strong><span>Videos Saved</span></div>

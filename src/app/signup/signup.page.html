@@ -13,7 +13,7 @@
       <p class="intro">Create an account to join the Learn 2 Step dance community.</p>
 
       <p class="setup-note" *ngIf="!isConfigured" role="status">
-        Supabase is not fully configured yet. Add the project publishable key to the app environment to enable registration.
+        Firebase is not fully configured yet. Add the Firebase web app config to the app environment to enable registration.
       </p>
 
       <form [formGroup]="form" (ngSubmit)="submit()" novalidate>

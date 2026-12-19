@@ -1,4 +1,5 @@
 import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
 import { Component, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { ActionSheetController, AlertController, IonContent, IonFooter, IonHeader, IonIcon, IonToolbar } from '@ionic/angular';
@@ -26,7 +27,7 @@ import { AccountProfile, AccountService } from '../auth/account.service';
   selector: 'app-profile',
   templateUrl: './profile.page.html',
   styleUrl: './profile.page.scss',
-  imports: [CommonModule, IonContent, IonFooter, IonHeader, IonIcon, IonToolbar, RouterLink],
+  imports: [CommonModule, FormsModule, IonContent, IonFooter, IonHeader, IonIcon, IonToolbar, RouterLink],
 })
 export class ProfilePage {
   private readonly account = inject(AccountService);
@@ -37,6 +38,9 @@ export class ProfilePage {
   readonly profileLoading = signal(true);
   readonly profileError = signal('');
   readonly photoUploading = signal(false);
+  editName = '';
+  editLocation = '';
+  readonly savingProfile = signal(false);
 
   constructor() {
     addIcons({ barChart, camera, chevronForward, heart, home, location, menuOutline, people, person, play, playCircle, radioOutline, ribbonOutline, settingsOutline, trophy });
@@ -56,11 +60,20 @@ export class ProfilePage {
     this.profileError.set('');
     try {
       this.profile.set(await this.account.getCurrentProfile());
+      this.editName = this.profile()?.username ?? '';
+      this.editLocation = this.profile()?.location ?? '';
     } catch (error) {
       this.profileError.set(error instanceof Error ? error.message : 'We could not load your profile.');
     } finally {
       this.profileLoading.set(false);
     }
+  }
+
+  async saveProfile(): Promise<void> {
+    this.savingProfile.set(true); this.profileError.set('');
+    try { await this.account.updateProfileDetails(this.editName, this.editLocation); await this.loadProfile(); }
+    catch(error) { this.profileError.set(error instanceof Error ? error.message : 'Could not save profile.'); }
+    finally { this.savingProfile.set(false); }
   }
 
   async openMenu(): Promise<void> {

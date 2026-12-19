@@ -317,3 +317,12 @@ ion-content {
     gap: 16px;
   }
 }
+
+.vip-error { margin: 12px 0; padding: 10px 12px; border-radius: 9px; color: #8d2433; background: #fff0f1; font-size: 13px; line-height: 1.5; }
+.empty-state { padding: 22px 0; color: var(--vip-muted); text-align: center; }
+.lesson-play { display: flex; width: 100%; align-items: center; gap: 12px; padding: 0; border: 0; color: inherit; background: transparent; text-align: left; cursor: pointer; }
+.lesson-play .thumbnail-wrap { flex: 0 0 145px; }
+.vip-player { position: fixed; z-index: 20; inset: 0; display: grid; place-items: center; padding: 16px; background: #151019d9; }
+.vip-player-panel { width: min(100%, 900px); padding: 16px; border-radius: 14px; background: white; }
+.vip-player-panel video { display: block; width: 100%; max-height: 75vh; background: #111; }
+.vip-player-close { display: block; margin: 0 0 8px auto; padding: 8px 12px; border: 0; border-radius: 999px; color: white; background: var(--vip-purple); }

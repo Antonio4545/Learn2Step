@@ -1,0 +1,55 @@
+﻿rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAdmin() { return request.auth != null && request.auth.token.role == 'admin'; }
+    function isVip() {
+      return request.auth != null && (
+        request.auth.token.role in ['vip', 'admin']
+        || request.auth.token.isVip == true
+        || get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.isVip == true
+      );
+    }
+
+    match /videos/{videoId} {
+      allow read: if resource.data.category != 'VIP' || isVip();
+      allow write: if isAdmin();
+    }
+    match /instructors/{instructorId} { allow read: if true; allow write: if isAdmin(); }
+    match /contactMessages/{messageId} {
+      allow create: if request.resource.data.keys().hasOnly(['name','email','message','createdAt','status'])
+        && request.resource.data.name is string && request.resource.data.name.size() >= 2 && request.resource.data.name.size() <= 80
+        && request.resource.data.email is string && request.resource.data.email.size() <= 254
+        && request.resource.data.message is string && request.resource.data.message.size() >= 10 && request.resource.data.message.size() <= 3000
+        && request.resource.data.status == 'new';
+      allow read, update, delete: if isAdmin();
+    }
+    match /usernames/{username} {
+      allow get: if true;
+      allow list: if false;
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly(['uid'])
+        && request.resource.data.uid == request.auth.uid;
+      allow update: if false;
+      allow delete: if request.auth != null && resource.data.uid == request.auth.uid;
+    }
+
+    match /profiles/{userId} {
+      allow read: if (request.auth != null && request.auth.uid == userId) || isAdmin();
+      allow create: if request.auth != null
+        && request.auth.uid == userId
+        && request.resource.data.keys().hasOnly([
+          'username', 'usernameLower', 'email', 'location', 'avatarUrl', 'isVip', 'createdAt'
+        ])
+        && request.resource.data.isVip == false
+        && request.resource.data.createdAt == request.time;
+      allow update: if (request.auth != null
+        && request.auth.uid == userId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['avatarUrl','username','usernameLower','location']))
+        || (isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['avatarUrl','username','usernameLower','location','isVip'])
+        && request.resource.data.isVip is bool);
+      allow delete: if (request.auth != null && request.auth.uid == userId) || isAdmin();
+    }
+  }
+}

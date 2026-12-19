@@ -1,4 +1,4 @@
-<ion-header class="vip-header">
+﻿<ion-header class="vip-header">
   <ion-toolbar>
     <a class="header-action" routerLink="/home" aria-label="Back to Home"><ion-icon name="chevron-back"></ion-icon></a>
     <app-learn2step-logo class="wordmark" [width]="108" [height]="62" />
@@ -15,29 +15,40 @@
     </section>
 
     <nav class="filter-row" aria-label="Filter lessons">
-      <button *ngFor="let filter of filters" type="button" [class.active]="filter === 'All'" (click)="onFilterTap(filter)">{{ filter }}</button>
+      <button *ngFor="let filter of filters" type="button" [class.active]="filter === activeFilter" (click)="onFilterTap(filter)">{{ filter }}</button>
     </nav>
-
-    <section class="lesson-list" aria-label="VIP video lessons">
-      <article class="lesson-card" *ngFor="let lesson of lessons">
-        <div class="thumbnail-wrap">
-          <img [src]="lesson.image" [alt]="lesson.title + ' lesson preview'" />
-          <span class="duration">{{ lesson.duration }}</span>
-          <span class="lock-overlay" *ngIf="lesson.isLocked" aria-label="Locked lesson"><ion-icon name="lock-closed"></ion-icon></span>
-        </div>
-        <div class="lesson-detail">
-          <h2>{{ lesson.title }}</h2>
-          <p>{{ lesson.instructor }}</p>
-        </div>
-        <div class="lesson-meta">
-          <button type="button" aria-label="More lesson options"><ion-icon name="ellipsis-vertical"></ion-icon></button>
-          <span class="vip-badge">VIP</span>
-        </div>
+    <p class="vip-error" role="alert" *ngIf="error()">{{ error() }}</p>
+    <p class="vip-error" role="alert" *ngIf="playbackError()">{{ playbackError() }}</p>
+    <p class="empty-state" *ngIf="loading()">Loading VIP lessons…</p>
+    <p class="empty-state" *ngIf="!loading() && !error() && filteredLessons.length === 0">VIP lessons will appear here when an administrator adds them.</p>
+    <section class="lesson-list" aria-label="VIP video lessons" *ngIf="!loading()">
+      <article class="lesson-card" *ngFor="let lesson of filteredLessons">
+        <button class="lesson-play" type="button" (click)="playLesson(lesson)" [attr.aria-label]="'Play ' + lesson.title">
+          <div class="thumbnail-wrap">
+            <img [src]="lesson.image" [alt]="lesson.title + ' lesson preview'" />
+            <span class="duration" *ngIf="lesson.duration">{{ lesson.duration }}</span>
+          </div>
+          <div class="lesson-detail"><h2>{{ lesson.title }}</h2><p>{{ lesson.instructor }}</p></div>
+        </button>
+        <div class="lesson-meta"><span class="vip-badge">VIP</span></div>
       </article>
+    </section>
+    <section class="vip-player" *ngIf="playingLesson()" role="dialog" aria-modal="true" [attr.aria-label]="playingLesson()?.title">
+      <div class="vip-player-panel">
+        <button type="button" class="vip-player-close" (click)="closePlayer()">Close</button>
+        <h2>{{ playingLesson()?.title }}</h2>
+        <video *ngIf="playingUrl()" [src]="playingUrl()" controls playsinline preload="metadata" (error)="onPlaybackError()"></video>
+      </div>
     </section>
   </main>
 </ion-content>
 
-<ion-footer class="unlock-footer">
-  <button class="unlock-button" type="button" (click)="onUnlockTap()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8.5 7.5 12 12 5l4.5 7L21 8.5 19 19H5L3 8.5Z"/><path d="M5 21h14"/></svg><span>Unlock This Video</span></button>
+<ion-footer class="bottom-footer">
+  <nav class="tab-bar" aria-label="Main navigation">
+    <a class="tab-item" routerLink="/home"><ion-icon name="home-outline"></ion-icon><span>Home</span></a>
+    <a class="tab-item" routerLink="/videos"><ion-icon name="play-circle-outline"></ion-icon><span>Videos</span></a>
+    <a class="tab-item active" routerLink="/vip" aria-current="page"><ion-icon name="ribbon-outline"></ion-icon><span>VIP</span></a>
+    <a class="tab-item" routerLink="/radio"><ion-icon name="radio-outline"></ion-icon><span>Radio</span></a>
+    <a class="tab-item" routerLink="/profile"><ion-icon name="person-outline"></ion-icon><span>Profile</span></a>
+  </nav>
 </ion-footer>

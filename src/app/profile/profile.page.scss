@@ -47,3 +47,5 @@ ion-content { --background: var(--vip-page); }
 .tab-item span { font-size: 9px; font-weight: 600; }
 .tab-item.active { color: var(--vip-purple); }
 @media (max-width: 370px) { .profile-identity { grid-template-columns: 106px minmax(0, 1fr); gap: 11px; }.avatar-wrap { width: 98px; height: 98px; }.profile-content { padding-inline: 14px; } }
+.profile-edit{display:grid;gap:12px;margin:18px 0;padding:18px;border-radius:14px;background:#fff}.profile-edit h2{margin:0}.profile-edit label{display:grid;gap:5px;font-size:14px;font-weight:650}.profile-edit input{min-height:42px;padding:8px 10px;border:1px solid #d6d1da;border-radius:8px;font:inherit}.profile-edit button{justify-self:start;padding:10px 18px;border:0;border-radius:99px;color:#fff;background:#5b2c83;font-weight:700}.profile-edit button:disabled{opacity:.6}
+.profile-connection-note{margin:14px 0;padding:12px 14px;border-left:4px solid #c28d3d;border-radius:8px;color:#4c3a1d;background:#fff6df;font-size:13px;line-height:1.5}

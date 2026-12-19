@@ -25,7 +25,7 @@ describe('LoginPage', () => {
     expect(fixture.nativeElement.querySelector('#login-password')).toBeTruthy();
   });
 
-  it('authenticates with Supabase and navigates home', async () => {
+  it('authenticates with Firebase and navigates home', async () => {
     const router = TestBed.inject(Router);
     const navigation = vi.spyOn(router, 'navigateByUrl').mockResolvedValue(true);
     component.form.setValue({ email: 'dancer@example.com', password: 'stepper-pass' });

@@ -1,18 +1,17 @@
-import { CommonModule } from '@angular/common';
-import { Component } from '@angular/core';
+﻿import { CommonModule } from '@angular/common';
+import { Component, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { IonContent, IonFooter, IonHeader, IonIcon, IonToolbar } from '@ionic/angular';
+import { collection, getDocs, query, where } from 'firebase/firestore';
+import { getDownloadURL, ref } from 'firebase/storage';
+import { FirebaseError } from 'firebase/app';
 import { addIcons } from 'ionicons';
+import { chevronBack, homeOutline, personOutline, playCircleOutline, radioOutline, ribbonOutline, search } from 'ionicons/icons';
+import { firebaseDb, firebaseStorage } from '../firebase';
 import { Learn2StepLogoComponent } from '../shared/learn2step-logo.component';
-import { chevronBack, ellipsisVertical, lockClosed, search } from 'ionicons/icons';
+import { VideoItem } from '../videos/video-list-item.component';
 
-interface VipLesson {
-  title: string;
-  instructor: string;
-  duration: string;
-  image: string;
-  isLocked: boolean;
-}
+const DEFAULT_THUMBNAIL = 'https://images.unsplash.com/photo-1504609813442-a8924e83f76e?auto=format&fit=crop&w=480&q=80';
 
 @Component({
   selector: 'app-vip',
@@ -21,48 +20,68 @@ interface VipLesson {
   imports: [CommonModule, IonContent, IonFooter, IonHeader, IonIcon, IonToolbar, Learn2StepLogoComponent, RouterLink],
 })
 export class VipPage {
-  readonly filters = ['All', 'Footwork', 'Partnering', 'Routines'];
-  readonly lessons: VipLesson[] = [
-    {
-      title: 'Foundations of Chicago Stepping',
-      instructor: 'with Darnell & Keisha',
-      duration: '10:24',
-      // TODO: Replace placeholder with the approved Foundations lesson thumbnail.
-      image: 'https://images.unsplash.com/photo-1504609813442-a8924e83f76e?auto=format&fit=crop&w=480&q=80',
-      isLocked: false,
-    },
-    {
-      title: 'Advanced Turns & Transitions',
-      instructor: 'with Marcus & Tanya',
-      duration: '22:17',
-      // TODO: Replace placeholder with the approved Advanced Turns lesson thumbnail.
-      image: 'https://images.unsplash.com/photo-1516450360452-9312f5e86fc7?auto=format&fit=crop&w=480&q=80',
-      isLocked: true,
-    },
-    {
-      title: 'Smooth Flow & Connection',
-      instructor: 'with Reggie & Nia',
-      duration: '20:08',
-      // TODO: Replace placeholder with the approved Smooth Flow lesson thumbnail.
-      image: 'https://images.unsplash.com/photo-1524368535928-5b5e00ddc76b?auto=format&fit=crop&w=480&q=80',
-      isLocked: true,
-    },
-  ];
+  readonly filters = ['All'];
+  readonly lessons = signal<VideoItem[]>([]);
+  readonly error = signal('');
+  readonly loading = signal(true);
+  readonly playingLesson = signal<VideoItem | null>(null);
+  readonly playingUrl = signal<string | null>(null);
+  readonly playbackError = signal('');
+  activeFilter = 'All';
 
   constructor() {
-    addIcons({ chevronBack, ellipsisVertical, lockClosed, search });
+    addIcons({ chevronBack, homeOutline, personOutline, playCircleOutline, radioOutline, ribbonOutline, search });
+    void this.loadLessons();
   }
 
-  onFilterTap(filter: string): void {
-    // TODO: Apply category filtering when lesson categories are connected.
-    void filter;
+  get filteredLessons(): VideoItem[] {
+    return this.activeFilter === 'All' ? this.lessons() : this.lessons().filter((lesson) => lesson.category === this.activeFilter);
   }
 
-  onSearchTap(): void {
-    // TODO: Connect search when lesson search is implemented.
+  onFilterTap(filter: string): void { this.activeFilter = filter; }
+  onSearchTap(): void { /* Search is available on the Videos page. */ }
+
+  async playLesson(lesson: VideoItem): Promise<void> {
+    this.playbackError.set('');
+    this.playingLesson.set(lesson);
+    this.playingUrl.set(null);
+    try {
+      if (!lesson.storagePath) throw new Error('This VIP lesson does not have a video file yet. Ask an administrator to upload it.');
+      this.playingUrl.set(await getDownloadURL(ref(firebaseStorage, lesson.storagePath)));
+    } catch (error) {
+      if (error instanceof FirebaseError && error.code === 'storage/unauthorized') this.playbackError.set('Your account does not have permission to play this VIP video.');
+      else if (error instanceof FirebaseError && error.code === 'storage/object-not-found') this.playbackError.set('This video file is missing. Ask an administrator to replace it.');
+      else this.playbackError.set(error instanceof Error ? error.message : 'The VIP video could not be loaded. Check your connection and try again.');
+    }
   }
 
-  onUnlockTap(): void {
-    // TODO: Connect the VIP subscription or lesson access flow.
+  closePlayer(): void { this.playingLesson.set(null); this.playingUrl.set(null); this.playbackError.set(''); }
+  onPlaybackError(): void { this.playbackError.set('Playback stopped because this video could not be loaded. Check your connection or ask an administrator to replace it.'); }
+
+  private async loadLessons(): Promise<void> {
+    this.loading.set(true);
+    this.error.set('');
+    try {
+      const snapshot = await getDocs(query(collection(firebaseDb, 'videos'), where('category', '==', 'VIP')));
+      this.lessons.set(snapshot.docs.map((item) => {
+        const data = item.data();
+        return {
+          id: item.id,
+          title: typeof data['title'] === 'string' ? data['title'] : 'Untitled lesson',
+          instructor: `with ${typeof data['instructor'] === 'string' ? data['instructor'] : 'Learn2Step'}`,
+          category: 'VIP',
+          duration: typeof data['duration'] === 'string' ? data['duration'] : '',
+          image: typeof data['image'] === 'string' && data['image'] ? data['image'] : DEFAULT_THUMBNAIL,
+          storagePath: typeof data['storagePath'] === 'string' ? data['storagePath'] : '',
+        };
+      }));
+    } catch (error) {
+      this.error.set(error instanceof FirebaseError && error.code === 'permission-denied'
+        ? 'VIP lessons are restricted to VIP members and administrators. Confirm your account access and Firestore rules.'
+        : 'VIP lessons could not be loaded. Check your connection and Firebase rules.');
+    } finally { this.loading.set(false); }
   }
 }
+
+
+

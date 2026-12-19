@@ -1,4 +1,17 @@
 import type { Routes } from '@angular/router';
+import { inject } from '@angular/core';
+import { Router } from '@angular/router';
+import { AccountService } from './auth/account.service';
+
+const requireRole = (minimum: 'vip' | 'admin') => async () => {
+  const router = inject(Router);
+  const account = inject(AccountService);
+  if (!account.isLoggedIn()) return router.parseUrl('/login');
+  const role = await account.getRole();
+  if (minimum === 'admin' && role !== 'admin') return router.parseUrl('/home?access=admin');
+  if (minimum === 'vip' && role === 'user') return router.parseUrl('/home?access=vip');
+  return true;
+};
 
 export const routes: Routes = [
   {
@@ -7,6 +20,7 @@ export const routes: Routes = [
   },
   {
     path: 'vip',
+    canActivate: [requireRole('vip')],
     loadComponent: () => import('./vip/vip.page').then((m) => m.VipPage),
   },
   {
@@ -27,12 +41,16 @@ export const routes: Routes = [
   },
   {
     path: 'profile',
+    canActivate: [() => inject(AccountService).isLoggedIn() || inject(Router).parseUrl('/login')],
     loadComponent: () => import('./profile/profile.page').then((m) => m.ProfilePage),
   },
   {
     path: 'radio',
     loadComponent: () => import('./radio/radio.page').then((m) => m.RadioPage),
   },
+  { path: 'instructors', loadComponent: () => import('./instructors/instructors.page').then((m) => m.InstructorsPage) },
+  { path: 'contact', loadComponent: () => import('./contact/contact.page').then((m) => m.ContactPage) },
+  { path: 'admin', canActivate: [requireRole('admin')], loadComponent: () => import('./admin/admin.page').then((m) => m.AdminPage) },
   {
     path: '',
     redirectTo: 'onboarding',
